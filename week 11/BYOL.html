@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BYOL Master Simulation</title>
+    <style>
+        :root {
+            --bg-app: #0f172a;     /* Deep Slate */
+            --bg-panel: #1e293b;   /* Lighter Slate */
+            --bg-card: #334155;    /* Component BG */
+            
+            --c-online: #3b82f6;   /* Bright Blue */
+            --c-target: #f43f5e;   /* Rose Red */
+            --c-accent: #10b981;   /* Emerald */
+            --c-text-main: #f1f5f9;
+            --c-text-dim: #94a3b8;
+            
+            --border: 1px solid #475569;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            background-color: var(--bg-app);
+            color: var(--c-text-main);
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            height: 100vh;
+            display: grid;
+            grid-template-columns: 300px 1fr; /* Sidebar | Main */
+            overflow: hidden;
+        }
+
+        /* --- SIDEBAR --- */
+        aside {
+            background: var(--bg-panel);
+            border-right: var(--border);
+            display: flex;
+            flex-direction: column;
+            padding: 24px;
+            z-index: 20;
+            box-shadow: 4px 0 24px rgba(0,0,0,0.2);
+        }
+
+        h1 { margin: 0 0 4px 0; font-size: 1.5rem; letter-spacing: -0.5px; }
+        h2 { margin: 0 0 20px 0; font-size: 0.85rem; color: var(--c-text-dim); font-weight: 400; }
+
+        .progress-track {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            margin-bottom: auto;
+        }
+
+        .step-card {
+            background: rgba(255,255,255,0.03);
+            border: 1px solid transparent;
+            padding: 12px;
+            border-radius: 8px;
+            cursor: default;
+            transition: all 0.3s ease;
+            position: relative;
+        }
+
+        .step-card.active {
+            background: rgba(59, 130, 246, 0.1);
+            border-color: var(--c-online);
+            box-shadow: 0 0 12px rgba(59, 130, 246, 0.2);
+        }
+
+        .step-card.active::before {
+            content: "";
+            position: absolute;
+            left: 0; top: 0; bottom: 0;
+            width: 4px;
+            background: var(--c-online);
+            border-top-left-radius: 8px;
+            border-bottom-left-radius: 8px;
+        }
+
+        .step-title { font-weight: 600; font-size: 0.9rem; margin-bottom: 2px; }
+        .step-desc { font-size: 0.75rem; color: var(--c-text-dim); }
+
+        .controls {
+            margin-top: 20px;
+            padding-top: 20px;
+            border-top: var(--border);
+        }
+
+        .slider-group { margin-bottom: 15px; }
+        .slider-label { display: flex; justify-content: space-between; font-size: 0.8rem; margin-bottom: 5px; color: var(--c-text-dim); }
+        input[type="range"] { width: 100%; cursor: pointer; }
+
+        .btn-main {
+            width: 100%;
+            background: var(--c-online);
+            color: white;
+            border: none;
+            padding: 14px;
+            border-radius: 8px;
+            font-weight: 700;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: transform 0.1s, filter 0.2s;
+        }
+        .btn-main:hover { filter: brightness(1.1); }
+        .btn-main:active { transform: scale(0.98); }
+
+        /* --- MAIN AREA --- */
+        main {
+            display: grid;
+            grid-template-rows: 1fr 200px; /* Diagram | Console */
+            position: relative;
+            overflow: hidden;
+        }
+
+        /* --- DIAGRAM STAGE --- */
+        .stage-container {
+            position: relative;
+            background: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%);
+            overflow: auto; /* Scroll if window too small */
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        /* Fixed dimension wrapper to prevent overlap/shifting */
+        .diagram-wrapper {
+            width: 900px;
+            height: 500px;
+            position: relative;
+            /* Border for debugging: border: 1px dashed #333; */
+        }
+
+        /* --- NODES --- */
+        .node {
+            position: absolute;
+            background: var(--bg-card);
+            border-radius: 12px;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.3);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            transition: transform 0.3s, box-shadow 0.3s;
+            z-index: 5;
+        }
+
+        /* Image Nodes */
+        .node-img {
+            width: 100px;
+            padding: 10px;
+            top: 20px;
+            border: 1px solid #475569;
+        }
+        .node-img canvas { width: 100%; height: 80px; image-rendering: pixelated; border-radius: 4px; background: #000; }
+        .node-label { margin-top: 8px; font-size: 0.8rem; font-weight: 600; color: var(--c-text-dim); text-transform: uppercase; letter-spacing: 1px; }
+
+        /* Network Nodes */
+        .node-net {
+            top: 220px;
+            width: 240px;
+            padding: 20px;
+            border-top: 4px solid transparent;
+        }
+
+        .net-online { left: 130px; border-color: var(--c-online); }
+        .net-target { right: 130px; border-color: var(--c-target); }
+
+        .net-title { font-size: 1.1rem; font-weight: bold; margin-bottom: 5px; }
+        .net-subtitle { font-size: 0.75rem; color: var(--c-text-dim); margin-bottom: 15px; }
+
+        /* Predictor Inner Box */
+        .predictor-box {
+            background: rgba(59, 130, 246, 0.15);
+            border: 1px dashed var(--c-online);
+            padding: 8px;
+            border-radius: 6px;
+            margin-bottom: 15px;
+            width: 100%;
+            text-align: center;
+        }
+        .predictor-label { font-size: 0.7rem; color: var(--c-online); font-weight: bold; text-transform: uppercase; }
+
+        /* Weight Bars */
+        .weight-track {
+            width: 100%;
+            height: 8px;
+            background: #1e293b;
+            border-radius: 4px;
+            overflow: hidden;
+            margin-bottom: 8px;
+        }
+        .weight-fill { height: 100%; transition: width 0.4s ease-out; }
+
+        .val-display { font-family: 'JetBrains Mono', monospace; font-size: 0.9rem; text-align: right; width: 100%; }
+
+        /* Positioning Images */
+        #node-v1 { left: 200px; }
+        #node-v2 { right: 200px; }
+
+        /* --- SVG OVERLAY --- */
+        .connections {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none;
+            z-index: 2;
+        }
+        
+        path {
+            fill: none;
+            stroke-width: 3;
+            opacity: 0;
+            transition: opacity 0.5s;
+        }
+        
+        .path-active { opacity: 1; animation: dash 1s linear infinite; }
+        @keyframes dash { to { stroke-dashoffset: -24; } }
+
+        /* --- TERMINAL (CONSOLE) --- */
+        .terminal-panel {
+            background: #000;
+            border-top: var(--border);
+            padding: 15px 24px;
+            font-family: 'JetBrains Mono', 'Courier New', monospace;
+            font-size: 0.85rem;
+            color: #10b981;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .log-line { border-left: 2px solid transparent; padding-left: 8px; }
+        .log-info { color: #94a3b8; }
+        .log-math { color: #f1f5f9; background: #1e293b; display: inline-block; padding: 4px 8px; border-radius: 4px; margin: 4px 0; border: 1px solid #334155; }
+        .log-warn { color: #f59e0b; }
+
+        /* Utility */
+        .pulse-online { animation: pulse-blue 0.5s; }
+        .pulse-target { animation: pulse-red 0.5s; }
+        
+        @keyframes pulse-blue { 0% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.7); } 70% { box-shadow: 0 0 0 20px rgba(59, 130, 246, 0); } }
+        @keyframes pulse-red { 0% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.7); } 70% { box-shadow: 0 0 0 20px rgba(244, 63, 94, 0); } }
+
+    </style>
+</head>
+<body>
+
+    <aside>
+        <h1>BYOL Simulator</h1>
+        <h2>Bootstrap Your Own Latent</h2>
+        
+        <div class="progress-track">
+            <div id="step-0" class="step-card active">
+                <div class="step-title">1. Augmentation</div>
+                <div class="step-desc">Create 2 distorted views of one image.</div>
+            </div>
+            <div id="step-1" class="step-card">
+                <div class="step-title">2. Forward Pass A</div>
+                <div class="step-desc">View 1 &rarr; Online, View 2 &rarr; Target.</div>
+            </div>
+            <div id="step-2" class="step-card">
+                <div class="step-title">3. Forward Pass B</div>
+                <div class="step-desc">Swap: View 2 &rarr; Online, View 1 &rarr; Target.</div>
+            </div>
+            <div id="step-3" class="step-card">
+                <div class="step-title">4. Calculate Loss</div>
+                <div class="step-desc">Symmetric Mean Squared Error.</div>
+            </div>
+            <div id="step-4" class="step-card">
+                <div class="step-title">5. Update Online</div>
+                <div class="step-desc">Standard Gradient Descent.</div>
+            </div>
+            <div id="step-5" class="step-card">
+                <div class="step-title">6. Update Target</div>
+                <div class="step-desc">Exponential Moving Average (EMA).</div>
+            </div>
+        </div>
+
+        <div class="controls">
+            <div class="slider-group">
+                <div class="slider-label">
+                    <span>EMA Decay (τ)</span>
+                    <span id="ema-val">0.90</span>
+                </div>
+                <input type="range" id="ema-slider" min="0.5" max="0.99" step="0.01" value="0.90">
+            </div>
+            <button id="btn-next" class="btn-main" onclick="nextStep()">GENERATE BATCH</button>
+        </div>
+    </aside>
+
+    <main>
+        
+        <div class="stage-container">
+            <div class="diagram-wrapper">
+                
+                <svg class="connections">
+                    <defs>
+                        <marker id="arrow-blue" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#3b82f6" /></marker>
+                        <marker id="arrow-red" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#f43f5e" /></marker>
+                        <marker id="arrow-gold" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#f59e0b" /></marker>
+                    </defs>
+
+                    <path id="path-v1-on" d="M 250 120 L 250 220" stroke="#3b82f6" stroke-dasharray="8,4" marker-end="url(#arrow-blue)" />
+                    <path id="path-v2-tg" d="M 650 120 L 650 220" stroke="#f43f5e" stroke-dasharray="8,4" marker-end="url(#arrow-red)" />
+                    
+                    <path id="path-v2-on" d="M 650 120 L 250 220" stroke="#3b82f6" stroke-dasharray="8,4" marker-end="url(#arrow-blue)" />
+                    <path id="path-v1-tg" d="M 250 120 L 650 220" stroke="#f43f5e" stroke-dasharray="8,4" marker-end="url(#arrow-red)" />
+
+                    <path id="path-ema" d="M 370 340 L 530 340" stroke="#f59e0b" stroke-width="6" marker-end="url(#arrow-gold)" />
+                </svg>
+
+                <div id="node-v1" class="node node-img">
+                    <canvas id="cvs-v1"></canvas>
+                    <div class="node-label">View 1 ($v_1$)</div>
+                </div>
+
+                <div id="node-v2" class="node node-img">
+                    <canvas id="cvs-v2"></canvas>
+                    <div class="node-label">View 2 ($v_2$)</div>
+                </div>
+
+                <div id="net-online" class="node node-net net-online">
+                    <div class="net-title" style="color:var(--c-online)">Online Network</div>
+                    <div class="net-subtitle">Gradient Learner</div>
+                    
+                    <div class="predictor-box">
+                        <div class="predictor-label">Predictor</div>
+                    </div>
+
+                    <div class="weight-track"><div id="bar-online" class="weight-fill" style="width: 50%; background: var(--c-online);"></div></div>
+                    <div class="val-display" id="val-online">0.5000</div>
+                    
+                    <div style="margin-top:10px; padding-top:10px; border-top:1px solid #475569; display:flex; justify-content:space-between;">
+                        <span style="font-size:0.75rem; color:#94a3b8">Prediction:</span>
+                        <span id="out-online" style="font-weight:bold; color:var(--c-online)">--</span>
+                    </div>
+                </div>
+
+                <div id="net-target" class="node node-net net-target">
+                    <div class="net-title" style="color:var(--c-target)">Target Network</div>
+                    <div class="net-subtitle">Stable Teacher</div>
+
+                    <div class="predictor-box" style="border-style:dotted; opacity:0.4; background:transparent;">
+                        <div class="predictor-label" style="color:#94a3b8">No Predictor</div>
+                    </div>
+
+                    <div class="weight-track"><div id="bar-target" class="weight-fill" style="width: 50%; background: var(--c-target);"></div></div>
+                    <div class="val-display" id="val-target">0.5000</div>
+
+                    <div style="margin-top:10px; padding-top:10px; border-top:1px solid #475569; display:flex; justify-content:space-between;">
+                        <span style="font-size:0.75rem; color:#94a3b8">Target Rep:</span>
+                        <span id="out-target" style="font-weight:bold; color:var(--c-target)">--</span>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+        <div class="terminal-panel" id="console">
+            <div class="log-line log-info">// BYOL System initialized. Ready to train.</div>
+        </div>
+
+    </main>
+
+    <script>
+        // --- Setup ---
+        const canvasSize = 80;
+        ['cvs-v1', 'cvs-v2'].forEach(id => {
+            const c = document.getElementById(id);
+            c.width = canvasSize; c.height = canvasSize;
+        });
+
+        // --- Logic State ---
+        let state = {
+            step: 0,
+            onlineW: 0.5,
+            targetW: 0.5,
+            v1: 0, v2: 0,
+            predA: 0, targA: 0,
+            predB: 0, targB: 0,
+            loss: 0
+        };
+
+        const els = {
+            console: document.getElementById('console'),
+            slider: document.getElementById('ema-slider'),
+            valEma: document.getElementById('ema-val'),
+            btn: document.getElementById('btn-next'),
+            
+            // Outputs
+            outOn: document.getElementById('out-online'),
+            outTg: document.getElementById('out-target'),
+            valOn: document.getElementById('val-online'),
+            valTg: document.getElementById('val-target'),
+            barOn: document.getElementById('bar-online'),
+            barTg: document.getElementById('bar-target'),
+            
+            // Nodes
+            netOn: document.getElementById('net-online'),
+            netTg: document.getElementById('net-target'),
+        };
+
+        // --- Helpers ---
+        function log(msg, type='info') {
+            const d = document.createElement('div');
+            d.classList.add('log-line');
+            if(type === 'math') d.innerHTML = `<span class="log-math">${msg}</span>`;
+            else if(type === 'warn') { d.classList.add('log-warn'); d.innerText = `> ${msg}`; }
+            else { d.classList.add('log-info'); d.innerText = `> ${msg}`; }
+            
+            els.console.appendChild(d);
+            els.console.scrollTop = els.console.scrollHeight;
+        }
+
+        function drawNoise(id, seed) {
+            const ctx = document.getElementById(id).getContext('2d');
+            const w = canvasSize, h = canvasSize;
+            
+            const base = Math.floor(seed * 200);
+            ctx.fillStyle = `rgb(${base},${base},${base})`;
+            ctx.fillRect(0,0,w,h);
+            
+            for(let i=0; i<60; i++) {
+                ctx.fillStyle = Math.random()>0.5 ? '#fff' : '#000';
+                ctx.globalAlpha = 0.2;
+                ctx.fillRect(Math.random()*w, Math.random()*h, 4, 4);
+            }
+        }
+
+        function updateUI() {
+            els.valEma.innerText = els.slider.value;
+            els.valOn.innerText = state.onlineW.toFixed(4);
+            els.valTg.innerText = state.targetW.toFixed(4);
+            els.barOn.style.width = (state.onlineW * 100) + "%";
+            els.barTg.style.width = (state.targetW * 100) + "%";
+        }
+        
+        // Listen to slider
+        els.slider.addEventListener('input', updateUI);
+
+        // --- Sequence ---
+        function setPathState(id, active) {
+            const p = document.getElementById(id);
+            if(active) p.classList.add('path-active');
+            else p.classList.remove('path-active');
+        }
+
+        function nextStep() {
+            // UI Step Highlight
+            document.querySelectorAll('.step-card').forEach(c => c.classList.remove('active'));
+            
+            // Loop wrapper
+            if(state.step > 5) {
+                state.step = 0;
+                log("Batch complete. Resetting sequence.", 'warn');
+                els.btn.innerText = "GENERATE BATCH";
+            }
+
+            document.getElementById(`step-${state.step}`).classList.add('active');
+
+            switch(state.step) {
+                case 0: // Augment
+                    state.v1 = Math.random();
+                    state.v2 = Math.min(Math.max(state.v1 + (Math.random()-0.5)*0.3, 0), 1);
+                    drawNoise('cvs-v1', state.v1);
+                    drawNoise('cvs-v2', state.v2);
+                    els.outOn.innerText = "--";
+                    els.outTg.innerText = "--";
+                    log(`Generated Views. v1: ${state.v1.toFixed(2)}, v2: ${state.v2.toFixed(2)}`);
+                    els.btn.innerText = "Forward A";
+                    break;
+
+                case 1: // Forward A
+                    setPathState('path-v1-on', true);
+                    setPathState('path-v2-tg', true);
+                    state.predA = state.v1 * state.onlineW;
+                    state.targA = state.v2 * state.targetW;
+                    els.outOn.innerText = state.predA.toFixed(3);
+                    els.outTg.innerText = state.targA.toFixed(3);
+                    log(`Pass A: Online predicts ${state.predA.toFixed(3)}, Target gives ${state.targA.toFixed(3)}`);
+                    els.btn.innerText = "Forward B (Swap)";
+                    break;
+
+                case 2: // Forward B
+                    setPathState('path-v1-on', false);
+                    setPathState('path-v2-tg', false);
+                    setPathState('path-v2-on', true);
+                    setPathState('path-v1-tg', true);
+                    
+                    state.predB = state.v2 * state.onlineW;
+                    state.targB = state.v1 * state.targetW;
+                    els.outOn.innerText = state.predB.toFixed(3);
+                    els.outTg.innerText = state.targB.toFixed(3);
+                    log(`Pass B: Online predicts ${state.predB.toFixed(3)}, Target gives ${state.targB.toFixed(3)}`);
+                    els.btn.innerText = "Calculate Loss";
+                    break;
+
+                case 3: // Loss
+                    setPathState('path-v2-on', false);
+                    setPathState('path-v1-tg', false);
+                    
+                    const l1 = Math.pow(state.predA - state.targA, 2);
+                    const l2 = Math.pow(state.predB - state.targB, 2);
+                    state.loss = l1 + l2;
+                    log(`Loss = (p1-z2)² + (p2-z1)²`);
+                    log(`L = ${l1.toFixed(4)} + ${l2.toFixed(4)} = ${state.loss.toFixed(4)}`, 'math');
+                    els.btn.innerText = "Update Online";
+                    break;
+
+                case 4: // Update Online
+                    const grad = (state.predA - state.targA) + (state.predB - state.targB);
+                    const lr = 0.15;
+                    state.onlineW -= grad * lr;
+                    state.onlineW = Math.max(0, Math.min(1, state.onlineW)); // Clamp
+                    
+                    els.netOn.classList.add('pulse-online');
+                    setTimeout(() => els.netOn.classList.remove('pulse-online'), 500);
+                    
+                    updateUI();
+                    log(`Online Updated via Gradient Descent. New W: ${state.onlineW.toFixed(4)}`);
+                    els.btn.innerText = "Update Target (EMA)";
+                    break;
+
+                case 5: // EMA
+                    setPathState('path-ema', true);
+                    const tau = parseFloat(els.slider.value);
+                    const oldT = state.targetW;
+                    state.targetW = (tau * oldT) + ((1 - tau) * state.onlineW);
+                    
+                    els.netTg.classList.add('pulse-target');
+                    setTimeout(() => {
+                        els.netTg.classList.remove('pulse-target');
+                        setPathState('path-ema', false);
+                    }, 800);
+
+                    updateUI();
+                    log(`Target ← ${tau}*Target + ${(1-tau).toFixed(2)}*Online`, 'math');
+                    log(`Target moved from ${oldT.toFixed(4)} to ${state.targetW.toFixed(4)}`);
+                    els.btn.innerText = "Finish Batch";
+                    break;
+            }
+
+            state.step++;
+        }
+
+        // Init
+        drawNoise('cvs-v1', 0.5);
+        drawNoise('cvs-v2', 0.5);
+        updateUI();
+
+    </script>
+</body>
+</html>
